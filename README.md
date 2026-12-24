@@ -7,6 +7,7 @@ Built to play Bopl Battle through Steam.
   trackpads, D-pads, triggers and any button or key, moved and resized by hand.
 - Each controller has its own shell colour.
 - Flick a mouse trackpad and the pointer rolls on and slows down; touch the pad to stop it.
+  Settings has a slider for how far it rolls.
 - Two ways to the PC: Bluetooth or a USB cable.
 
 ## Build

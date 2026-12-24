@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var sheet: PairSheet
     private lateinit var picker: PickSheet
     private lateinit var colours: ColourSheet
+    private lateinit var settings: SettingsSheet
     private lateinit var wire: CableLink
     private var cable = false
     private var started = false
@@ -81,12 +82,13 @@ class MainActivity : Activity() {
         Colours.load(this)
         cable = prefs.getBoolean("cable", false)
         colours = ColourSheet(this)
+        settings = SettingsSheet(this)
         screen = FrameLayout(this)
         sheet = PairSheet(this)
         picker = PickSheet(this)
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            addView(screen); addView(picker); addView(colours); addView(sheet)
+            addView(screen); addView(picker); addView(colours); addView(settings); addView(sheet)
         })
         sheet.onPrimary = ::primaryAction
         sheet.onMode = ::useCable
@@ -106,6 +108,7 @@ class MainActivity : Activity() {
         if (sheet.isOpen) return sheet.close()
         if (picker.isOpen) return picker.close()
         if (colours.isOpen) return colours.close()
+        if (settings.isOpen) return settings.close()
         if (editor != null) return leaveEditor()
         if (home != null) return finish()
         if (library != null) return showHome()
@@ -148,6 +151,7 @@ class MainActivity : Activity() {
         override fun select(layout: Layout) { prefs.edit().putString("last", layout.id).apply() }
         override fun library() = showLibrary()
         override fun create() = libraryActions.create()
+        override fun settings() = settings.open()
         override fun colour(layout: Layout) = colours.open(layout) { showHome() }
         override fun connection() { sheet.open(); render() }
     }

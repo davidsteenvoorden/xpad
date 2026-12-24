@@ -94,6 +94,7 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
     private val samples = ArrayDeque<Sample>()        // the flicking finger's last moments
     private var glideX = 0f; private var glideY = 0f   // design units per ms
     private var gliding: Ctl? = null
+    private var friction = 0f                          // from Settings
     private var glideAt = 0L
     private var rolled = 0f                            // since the last haptic tick
     private val glide = object : Choreographer.FrameCallback {
@@ -102,9 +103,9 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
             val at = now / 1_000_000
             val dt = (at - glideAt).coerceIn(0L, 50L).toFloat()
             glideAt = at
-            val keep = exp(-dt / FRICTION_MS)
+            val keep = exp(-dt / friction)
             // the exact distance covered while slowing down over this frame
-            val reach = FRICTION_MS * (1 - keep)
+            val reach = friction * (1 - keep)
             moveX += glideX * reach * MOUSE_SPEED
             moveY += glideY * reach * MOUSE_SPEED
             rolled += hypot(glideX, glideY) * reach
@@ -123,6 +124,8 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
     /** Starts rolling if the finger was still moving fast when it lifted. */
     private fun flick(c: Ctl) {
         val now = SystemClock.uptimeMillis()
+        friction = Flick.frictionMs(context)
+        if (friction == 0f) return
         val last = samples.lastOrNull() ?: return
         if (now - last.at > REST_MS) return            // it stopped first, then lifted
         val first = samples.firstOrNull { last.at - it.at <= SAMPLE_MS } ?: return
@@ -882,7 +885,6 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
     private companion object {
         const val DEAD_ZONE = 0.10f
         const val TAP_TRAVEL = 8f           // design units; further than this is not a tap
-        const val FRICTION_MS = 325f        // time for a flick to lose about two thirds of its speed
         const val FLICK_SPEED = 0.25f       // design units per ms needed to start rolling
         const val TOP_SPEED = 6f
         const val STOP_SPEED = 0.02f
