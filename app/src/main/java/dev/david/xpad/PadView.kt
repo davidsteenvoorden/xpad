@@ -1,5 +1,7 @@
 package dev.david.xpad
 
+import kotlin.math.exp
+import android.view.Choreographer
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.*
@@ -86,6 +88,63 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
         }
     }
     private var moveX = 0f; private var moveY = 0f   // mouse movement not yet sent
+
+    // Flick: a mouse pad keeps rolling like a trackball, as on the Steam Controller.
+    private class Sample(val at: Long, val x: Float, val y: Float)
+    private val samples = ArrayDeque<Sample>()        // the flicking finger's last moments
+    private var glideX = 0f; private var glideY = 0f   // design units per ms
+    private var gliding: Ctl? = null
+    private var glideAt = 0L
+    private var rolled = 0f                            // since the last haptic tick
+    private val glide = object : Choreographer.FrameCallback {
+        override fun doFrame(now: Long) {
+            if (gliding == null) return
+            val at = now / 1_000_000
+            val dt = (at - glideAt).coerceIn(0L, 50L).toFloat()
+            glideAt = at
+            val keep = exp(-dt / FRICTION_MS)
+            // the exact distance covered while slowing down over this frame
+            val reach = FRICTION_MS * (1 - keep)
+            moveX += glideX * reach * MOUSE_SPEED
+            moveY += glideY * reach * MOUSE_SPEED
+            rolled += hypot(glideX, glideY) * reach
+            glideX *= keep
+            glideY *= keep
+            if (rolled >= TICK_EVERY) {
+                rolled %= TICK_EVERY
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            emit()
+            if (hypot(glideX, glideY) < STOP_SPEED) stopGlide()
+            else Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    /** Starts rolling if the finger was still moving fast when it lifted. */
+    private fun flick(c: Ctl) {
+        val now = SystemClock.uptimeMillis()
+        val last = samples.lastOrNull() ?: return
+        if (now - last.at > REST_MS) return            // it stopped first, then lifted
+        val first = samples.firstOrNull { last.at - it.at <= SAMPLE_MS } ?: return
+        val time = (last.at - first.at).toFloat()
+        if (time < 8) return
+        var x = (last.x - first.x) / u / time
+        var y = (last.y - first.y) / u / time
+        val speed = hypot(x, y)
+        if (speed < FLICK_SPEED) return
+        if (speed > TOP_SPEED) { x *= TOP_SPEED / speed; y *= TOP_SPEED / speed }
+        glideX = x
+        glideY = y
+        gliding = c
+        rolled = 0f
+        glideAt = now
+        Choreographer.getInstance().postFrameCallback(glide)
+    }
+
+    private fun stopGlide() {
+        gliding = null
+        Choreographer.getInstance().removeFrameCallback(glide)
+    }
 
     private val status = RectF()
     private val home = RectF()
@@ -337,6 +396,13 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
         hold(c)
         c.startX = x; c.startY = y; c.lastX = x; c.lastY = y
         c.travelled = 0f; c.downAt = SystemClock.uptimeMillis()
+        if (c.el.kind == Kind.TRACKPAD && c.el.action == "mouse") {
+            // a finger on the rolling pad stops it, and that touch is not a click
+            if (gliding != null) c.travelled = TAP_TRAVEL
+            stopGlide()
+            samples.clear()
+            samples.addLast(Sample(c.downAt, x, y))
+        }
         when (c.el.kind) {
             Kind.TRIGGER -> c.value = 1f
             Kind.STICK -> {
@@ -367,6 +433,9 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
                 if (c.el.action == "mouse") {
                     moveX += dx / u * MOUSE_SPEED
                     moveY += dy / u * MOUSE_SPEED
+                    val now = SystemClock.uptimeMillis()
+                    samples.addLast(Sample(now, x, y))
+                    while (samples.size > 1 && now - samples.first().at > SAMPLE_MS) samples.removeFirst()
                 } else deflect(c, x - c.startX, y - c.startY, min(c.rect.width(), c.rect.height()) * 0.32f)
             }
             else -> return
@@ -381,10 +450,10 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
         c.pointers--
         if (c.down) return
         c.releasedAt = SystemClock.uptimeMillis()
-        if (c.el.kind == Kind.TRACKPAD && c.el.action == "mouse" && c.travelled < 8 && c.releasedAt - c.downAt < 220) {
+        if (c.el.kind == Kind.TRACKPAD && c.el.action == "mouse" && c.travelled < TAP_TRAVEL && c.releasedAt - c.downAt < 220) {
             click = true                        // tap to click
             postDelayed({ click = false; emit() }, 30)
-        }
+        } else if (c.el.kind == Kind.TRACKPAD && c.el.action == "mouse") flick(c)
         // the PC sees neutral at once; only the picture springs back
         c.fromBx = c.bx; c.fromBy = c.by; c.fromKx = c.kx; c.fromKy = c.ky
         c.value = 0f; c.outX = 0f; c.outY = 0f; c.dirX = 0; c.dirY = 0
@@ -395,6 +464,7 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
         if (mode != Mode.PLAY) return
         while (fingers.size() > 0) release(fingers.keyAt(0))
         while (faceUnder.size() > 0) release(faceUnder.keyAt(0))
+        stopGlide()                                    // nothing keeps moving once you leave
         click = false
         emit()
     }
@@ -811,6 +881,14 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
 
     private companion object {
         const val DEAD_ZONE = 0.10f
+        const val TAP_TRAVEL = 8f           // design units; further than this is not a tap
+        const val FRICTION_MS = 325f        // time for a flick to lose about two thirds of its speed
+        const val FLICK_SPEED = 0.25f       // design units per ms needed to start rolling
+        const val TOP_SPEED = 6f
+        const val STOP_SPEED = 0.02f
+        const val SAMPLE_MS = 60L
+        const val REST_MS = 40L
+        const val TICK_EVERY = 45f          // design units per haptic tick
         const val MOUSE_SPEED = 3f
         const val RELEASE_MS = 220f
         const val WHITE = -1

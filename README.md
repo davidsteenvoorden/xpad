@@ -6,6 +6,7 @@ Built to play Bopl Battle through Steam.
 - Three presets (Xbox, Trackpad Aim, Mouse & Keys) and your own controllers, with sticks,
   trackpads, D-pads, triggers and any button or key, moved and resized by hand.
 - Each controller has its own shell colour.
+- Flick a mouse trackpad and the pointer rolls on and slows down; touch the pad to stop it.
 - Two ways to the PC: Bluetooth or a USB cable.
 
 ## Build
