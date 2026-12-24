@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>XPad · Mockup</title>
+<style>
+:root{
+  --bg:#000; --fill:#1c1c1e; --fill2:#2c2c2e; --pressed:#636366;
+  --line:rgba(255,255,255,.14); --label:#fff; --label2:#aeaeb2; --tint:#0a84ff;
+  --green:#30d158; --red:#ff453a; --blue:#409cff; --yellow:#ffd60a; --orange:#ff9f0a;
+  /* one design unit: the layout is drawn on a 780×360 landscape phone and scales from there */
+  --u:min(calc((100vw - env(safe-area-inset-left) - env(safe-area-inset-right)) / 780),
+          calc((100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 360));
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--label);overflow:hidden;overscroll-behavior:none;
+  font-family:-apple-system,system-ui,Roboto,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;touch-action:none;cursor:pointer}
+button:focus-visible{outline:3px solid var(--tint);outline-offset:2px}
+#pad{position:fixed;top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);
+  left:env(safe-area-inset-left);right:env(safe-area-inset-right)}
+.abs{position:absolute;width:calc(var(--w)*var(--u));height:calc(var(--h)*var(--u))}
+.l{left:calc(var(--x)*var(--u))} .r{right:calc(var(--x)*var(--u))}
+.c{left:calc(50% + var(--x)*var(--u))}
+.t{top:calc(var(--y)*var(--u))}
+/* the block is vertically centred when the screen is taller than 360 units */
+#stage{position:absolute;left:0;right:0;top:50%;height:calc(360*var(--u));transform:translateY(-50%)}
+
+/* press state: instant on touch-down, eases out on release */
+.key{display:flex;align-items:center;justify-content:center;background:var(--fill2);
+  box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 0 rgba(255,255,255,.08);
+  font-weight:600;font-size:calc(17*var(--u));
+  transition:transform .22s cubic-bezier(.2,.9,.3,1),background-color .22s,box-shadow .22s}
+.key.on{transform:scale(.93);background:var(--pressed);transition:none;
+  box-shadow:inset 0 0 0 calc(2*var(--u)) rgba(255,255,255,.75),0 0 calc(18*var(--u)) rgba(255,255,255,.28)}
+.round{border-radius:50%}
+.bumper{border-radius:calc(16*var(--u))}
+
+.trigger{border-radius:calc(16*var(--u));overflow:hidden;position:absolute}
+.trigger .level{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--tint)}
+.trigger span{position:relative;font-variant-numeric:tabular-nums}
+.trigger small{font-size:calc(13*var(--u));font-weight:500;margin-left:calc(6*var(--u))}
+
+.face{font-size:calc(24*var(--u));font-weight:700}
+#A{color:var(--green)} #B{color:var(--red)} #X{color:var(--blue)} #Y{color:var(--yellow)}
+.face.on{color:#000;background:currentColor}
+.face.on b{color:#000} #A.on{background:var(--green)} #B.on{background:var(--red)}
+#X.on{background:var(--blue)} #Y.on{background:var(--yellow)}
+.face b{font-weight:700}
+
+.small{font-size:calc(14*var(--u));color:var(--label)}
+.sys svg{width:calc(22*var(--u));height:calc(22*var(--u));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cap{position:absolute;white-space:nowrap;font-size:max(11px,calc(11*var(--u)));color:var(--label2);text-align:center}
+
+/* sticks */
+.zone{position:absolute;border-radius:50%}
+.base{position:absolute;left:50%;top:50%;border-radius:50%;background:var(--fill);
+  box-shadow:inset 0 0 0 1px var(--line);will-change:transform;pointer-events:none}
+.knob{position:absolute;left:50%;top:50%;border-radius:50%;
+  background:radial-gradient(circle at 50% 35%,#55555a,#38383b 75%);
+  box-shadow:0 calc(4*var(--u)) calc(12*var(--u)) rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.2);
+  will-change:transform;pointer-events:none;display:flex;align-items:center;justify-content:center;
+  font-size:calc(15*var(--u));font-weight:600;color:#d1d1d6}
+.zone.on .knob{box-shadow:0 0 0 calc(2*var(--u)) rgba(255,255,255,.75),0 0 calc(18*var(--u)) rgba(255,255,255,.25)}
+
+/* d-pad */
+#dpad svg{width:100%;height:100%;overflow:visible;pointer-events:none}
+#dpad .body{fill:var(--fill2);stroke:var(--line);stroke-width:1}
+#dpad .dir{fill:var(--pressed);opacity:0;transition:opacity .2s}
+#dpad .dir.on{opacity:1;transition:none}
+#dpad .arw{fill:#d1d1d6}
+
+/* status + readout */
+#status{position:absolute;left:50%;top:calc(12*var(--u));transform:translateX(-50%);height:calc(44*var(--u));
+  display:flex;align-items:center;gap:calc(8*var(--u));padding:0 calc(16*var(--u));border-radius:999px;
+  background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);font-size:calc(15*var(--u));font-weight:600;white-space:nowrap;
+  transition:transform .2s}
+#status:active{transform:translateX(-50%) scale(.96);transition:none}
+.dot{width:calc(9*var(--u));height:calc(9*var(--u));border-radius:50%;border:calc(2*var(--u)) solid var(--orange)}
+.connected .dot{background:var(--green);border-color:var(--green)}
+#status .chev{color:var(--label2)}
+#readout{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10*var(--u));width:calc(172*var(--u));
+  text-align:center;font-size:calc(11*var(--u));line-height:1.5;color:var(--label2);font-variant-numeric:tabular-nums;pointer-events:none}
+
+/* pairing sheet */
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);opacity:0;display:none;z-index:5}
+#sheet{position:fixed;left:50%;top:50%;width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 24px);overflow:auto;
+  z-index:6;display:none;opacity:0;border-radius:28px;padding:20px 24px 22px;touch-action:pan-y;
+  background:rgba(44,44,46,.82);backdrop-filter:blur(30px) saturate(160%);-webkit-backdrop-filter:blur(30px) saturate(160%);
+  box-shadow:inset 0 0 0 1px var(--line),0 24px 60px rgba(0,0,0,.6)}
+.head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+h1{font-size:22px;letter-spacing:-.01em}
+#close{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.12);font-size:22px;line-height:1;margin-right:-6px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.state{display:flex;gap:10px;align-items:center;font-size:17px;font-weight:600}
+.state .dot{width:11px;height:11px;border-width:2px}
+#hint{font-size:15px;line-height:1.4;color:#d1d1d6;margin:6px 0 14px;min-height:63px}
+.btn{width:100%;height:50px;border-radius:999px;background:#0071e3;font-size:17px;font-weight:600}
+.btn.quiet{background:rgba(255,255,255,.14)}
+.btn:active,#close:active{transform:scale(.97);filter:brightness(1.2)}
+ol{list-style:none;counter-reset:s;background:rgba(0,0,0,.28);border-radius:16px;padding:4px 14px}
+li{counter-increment:s;display:flex;gap:10px;font-size:15px;line-height:1.35;padding:10px 0;border-bottom:1px solid var(--line)}
+li:last-child{border:0}
+li::before{content:counter(s);color:var(--label2);font-weight:700;min-width:12px}
+
+#rotate{display:none;position:fixed;inset:0;z-index:20;background:#000;align-items:center;justify-content:center;
+  text-align:center;padding:40px;font-size:20px;font-weight:600}
+@media (orientation:portrait){#rotate{display:flex}}
+@media (prefers-reduced-transparency:reduce){#sheet{background:#2c2c2e;backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (prefers-contrast:more){:root{--line:rgba(255,255,255,.55);--label2:#e5e5ea}#sheet{background:#1c1c1e}}
+@media (prefers-reduced-motion:reduce){.key,.key.on{transform:none}}
+</style>
+</head>
+<body>
+
+<div id="pad"><div id="stage">
+  <!-- shoulders -->
+  <button class="key trigger abs l t" data-trigger="LT" aria-label="Left trigger" style="--x:14;--y:10;--w:108;--h:56"><i class="level"></i><span>LT<small></small></span></button>
+  <button class="key bumper abs l t" data-key="LB" style="--x:134;--y:10;--w:100;--h:56">LB</button>
+  <button class="key bumper abs r t" data-key="RB" style="--x:134;--y:10;--w:100;--h:56">RB</button>
+  <button class="key trigger abs r t" data-trigger="RT" aria-label="Right trigger" style="--x:14;--y:10;--w:108;--h:56"><i class="level"></i><span>RT<small></small></span></button>
+
+  <!-- left: stick, L3, d-pad -->
+  <div class="zone abs l t" data-stick="LS" aria-label="Left stick" style="--x:34;--y:94;--w:148;--h:148"></div>
+  <button class="key round small abs l t" data-key="L3" style="--x:210;--y:96;--w:52;--h:52">L3</button>
+  <div class="abs l t" id="dpad" role="group" aria-label="D-pad" style="--x:170;--y:218;--w:128;--h:128">
+    <svg viewBox="0 0 120 120">
+      <path class="body" d="M46 3h28a6 6 0 0 1 6 6v31h31a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H80v31a6 6 0 0 1-6 6H46a6 6 0 0 1-6-6V80H9a6 6 0 0 1-6-6V46a6 6 0 0 1 6-6h31V9a6 6 0 0 1 6-6Z"/>
+      <rect class="dir" data-d="Up" x="41" y="4" width="38" height="37" rx="6"/>
+      <rect class="dir" data-d="Down" x="41" y="79" width="38" height="37" rx="6"/>
+      <rect class="dir" data-d="Left" x="4" y="41" width="37" height="38" rx="6"/>
+      <rect class="dir" data-d="Right" x="79" y="41" width="37" height="38" rx="6"/>
+      <path class="arw" d="M60 13l9 13H51zM60 107l-9-13h18zM13 60l13-9v18zM107 60l-13 9V51z"/>
+    </svg>
+  </div>
+
+  <!-- right: face buttons, R3, stick -->
+  <div id="faces" class="abs r t" role="group" aria-label="Face buttons" style="--x:20;--y:80;--w:176;--h:176">
+    <button class="key round face abs l t" id="Y" data-face="Y" style="--x:56;--y:0;--w:64;--h:64"><b>Y</b></button>
+    <button class="key round face abs l t" id="X" data-face="X" style="--x:0;--y:56;--w:64;--h:64"><b>X</b></button>
+    <button class="key round face abs l t" id="B" data-face="B" style="--x:112;--y:56;--w:64;--h:64"><b>B</b></button>
+    <button class="key round face abs l t" id="A" data-face="A" style="--x:56;--y:112;--w:64;--h:64"><b>A</b></button>
+  </div>
+  <button class="key round small abs r t" data-key="R3" style="--x:210;--y:96;--w:52;--h:52">R3</button>
+  <div class="zone abs r t" data-stick="RS" aria-label="Right stick" style="--x:160;--y:208;--w:148;--h:148"></div>
+
+  <!-- centre -->
+  <button id="status" aria-haspopup="dialog"><span class="dot"></span><span id="statusText">Not Connected</span><span class="chev">›</span></button>
+  <button class="key round sys abs c t" data-key="View" aria-label="View" style="--x:-82;--y:145;--w:46;--h:46">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="11" rx="2"/><path d="M9 19h10a2 2 0 0 0 2-2V10"/></svg></button>
+  <button class="key round sys abs c t" data-key="Guide" aria-label="Guide" style="--x:-28;--y:140;--w:56;--h:56">
+    <svg viewBox="0 0 24 24" style="width:58%;height:58%"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></svg></button>
+  <button class="key round sys abs c t" data-key="Menu" aria-label="Menu" style="--x:36;--y:145;--w:46;--h:46">
+    <svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+  <span class="cap abs c t" style="--x:-82;--y:197;--w:46;--h:14">View</span>
+  <span class="cap abs c t" style="--x:-28;--y:201;--w:56;--h:14">Guide</span>
+  <span class="cap abs c t" style="--x:36;--y:197;--w:46;--h:14">Menu</span>
+  <div id="readout" aria-hidden="true"></div>
+</div></div>
+
+<div id="scrim"></div>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="title">
+  <div class="head"><h1 id="title">Connect to PC</h1><button id="close" aria-label="Close">×</button></div>
+  <div class="cols">
+    <div>
+      <div class="state" id="state"><span class="dot"></span><span id="stateText">Not Connected</span></div>
+      <p id="hint"></p>
+      <button class="btn" id="pair">Make Phone Visible</button>
+    </div>
+    <ol>
+      <li>Tap Make Phone Visible on this phone.</li>
+      <li>On your PC, open Bluetooth settings and search.</li>
+      <li>Pick your phone and accept the code on both.</li>
+    </ol>
+  </div>
+</section>
+<div id="rotate">Turn your phone sideways to play.</div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const DEAD = 0.10;
+const state = { keys:new Set(), LS:[0,0], RS:[0,0], LT:0, RT:0, dpad:'' };
+const buzz = ms => { try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms); } catch {} };
+
+function readout(){
+  const f = v => (v<0?'−':'+') + Math.abs(v).toFixed(2);
+  const held = [...state.keys, state.dpad && 'D-' + state.dpad].filter(Boolean).join(' ');
+  $('#readout').innerHTML = `L ${f(state.LS[0])} ${f(state.LS[1])} · R ${f(state.RS[0])} ${f(state.RS[1])}<br>${held || '&nbsp;'}`;
+}
+function capture(el, e){ e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch {} }
+function listen(el, down, move, up){
+  el.addEventListener('pointerdown', e => { if (e.button) return; capture(el,e); down(e); });
+  if (move) el.addEventListener('pointermove', move);
+  for (const t of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(t, up);
+}
+function setKey(el, name, on){
+  if (on === state.keys.has(name)) return;
+  on ? state.keys.add(name) : state.keys.delete(name);
+  el.classList.toggle('on', on);
+  if (on) buzz(8);
+  readout();
+}
+
+/* plain buttons: several fingers may rest on one button */
+$$('[data-key]').forEach(el => {
+  const held = new Set();
+  listen(el, e => { held.add(e.pointerId); setKey(el, el.dataset.key, true); }, null,
+             e => { held.delete(e.pointerId); if (!held.size) setKey(el, el.dataset.key, false); });
+});
+
+/* face buttons: a thumb can roll from one to the next without lifting */
+{
+  const box = $('#faces'), fingers = new Map();
+  const at = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-face]')?.dataset.face;
+  const sync = () => $$('[data-face]').forEach(b => setKey(b, b.dataset.face, [...fingers.values()].includes(b.dataset.face)));
+  listen(box, e => { fingers.set(e.pointerId, at(e)); sync(); },
+    e => { if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, at(e)); sync(); } },
+    e => { if (fingers.delete(e.pointerId)) sync(); });
+}
+
+/* d-pad: angle from the centre, eight directions */
+{
+  const el = $('#dpad'); let id = null;
+  const set = dir => {
+    if (dir === state.dpad) return;
+    state.dpad = dir; if (dir) buzz(6);
+    $$('#dpad .dir').forEach(r => r.classList.toggle('on', dir.includes(r.dataset.d)));
+    readout();
+  };
+  const read = e => {
+    const b = el.getBoundingClientRect(), x = e.clientX - b.x - b.width/2, y = e.clientY - b.y - b.height/2;
+    if (Math.hypot(x,y) < b.width*0.11) return set('');
+    const oct = Math.round(Math.atan2(y,x) / (Math.PI/4) + 8) % 8;
+    set(['Right','DownRight','Down','DownLeft','Left','UpLeft','Up','UpRight'][oct]);
+  };
+  listen(el, e => { if (id !== null) return; id = e.pointerId; read(e); },
+    e => { if (e.pointerId === id) read(e); },
+    e => { if (e.pointerId === id) { id = null; set(''); } });
+}
+
+/* triggers: touch = full pull, slide the thumb down (toward the middle) to ease off */
+$$('[data-trigger]').forEach(el => {
+  const name = el.dataset.trigger, level = el.querySelector('.level'), num = el.querySelector('small');
+  let id = null, y0 = 0;
+  const set = v => {
+    state[name] = v; level.style.width = v*100 + '%'; num.textContent = v ? Math.round(v*100) + '%' : '';
+    v ? state.keys.add(name) : state.keys.delete(name);
+    el.classList.toggle('on', id !== null); readout();
+  };
+  listen(el, e => { if (id !== null) return; id = e.pointerId; y0 = e.clientY; buzz(8); set(1); },
+    e => { if (e.pointerId === id) set(Math.max(0, Math.min(1, 1 - (e.clientY - y0 - 8) / 90))); },
+    e => { if (e.pointerId === id) { id = null; set(0); } });
+});
+
+/* critically damped spring, always starting from the live value */
+function spring(get, set, to, response, done){
+  let x = get(), v = 0, last = performance.now(), raf;
+  const w = 2*Math.PI/response;
+  const step = now => {
+    let dt = Math.min(0.05, (now - last)/1000); last = now;
+    const d = x - to, c = v + w*d, k = Math.exp(-w*dt);
+    x = to + (d + c*dt)*k; v = (v - w*c*dt)*k;
+    if (Math.abs(x-to) < 0.002 && Math.abs(v) < 0.02) { set(to); done?.(); return; }
+    set(x); raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(raf);
+}
+
+/* sticks: the base comes to where the thumb lands, so touching never jolts the aim */
+$$('[data-stick]').forEach(zone => {
+  const name = zone.dataset.stick, left = name === 'LS';
+  const base = document.createElement('div'), knob = document.createElement('div');
+  base.className = 'base'; knob.className = 'knob'; knob.textContent = left ? 'L' : 'R';
+  zone.append(base, knob);
+  const unit = () => zone.getBoundingClientRect().width / 148;
+  let R, id = null, ox = 0, oy = 0, pos = [0,0,0,0], stop = null;   // base x,y  knob x,y
+  function size(){
+    const u = unit(), bs = 128*u, ks = 62*u;
+    R = (bs - ks*0.6)/2;
+    for (const [el,s] of [[base,bs],[knob,ks]]) Object.assign(el.style,{width:s+'px',height:s+'px',marginLeft:-s/2+'px',marginTop:-s/2+'px'});
+  }
+  const paint = () => {
+    base.style.transform = `translate(${pos[0]}px,${pos[1]}px)`;
+    knob.style.transform = `translate(${pos[0]+pos[2]}px,${pos[1]+pos[3]}px)`;
+  };
+  const read = e => {
+    let x = e.clientX - ox - pos[0], y = e.clientY - oy - pos[1];
+    const m = Math.hypot(x,y); if (m > R) { x *= R/m; y *= R/m; }
+    pos[2] = x; pos[3] = y; paint();
+    const n = Math.min(1, m/R), out = n < DEAD ? 0 : (n - DEAD)/(1 - DEAD);
+    state[name] = m ? [x/Math.min(m,R)*out, y/Math.min(m,R)*out] : [0,0];
+    readout();
+  };
+  size(); addEventListener('resize', size);
+  listen(zone, e => {
+    if (id !== null) return; id = e.pointerId; stop?.(); zone.classList.add('on'); buzz(6);
+    const b = zone.getBoundingClientRect(); ox = b.x + b.width/2; oy = b.y + b.height/2;
+    let x = e.clientX - ox, y = e.clientY - oy;
+    const max = 20*unit(), m = Math.hypot(x,y); if (m > max) { x *= max/m; y *= max/m; }
+    pos = [x,y,0,0]; read(e);
+  }, e => { if (e.pointerId === id) read(e); }, e => {
+    if (e.pointerId !== id) return; id = null; zone.classList.remove('on');
+    state[name] = [0,0]; readout();           // input goes neutral at once; only the picture eases
+    const from = [...pos];
+    if (calm.matches) { pos = [0,0,0,0]; return paint(); }
+    let t = 1;
+    stop = spring(() => t, v => { t = v; pos = from.map(p => p*v); paint(); }, 0, 0.22);
+  });
+});
+
+/* pairing sheet: grows out of the status pill and returns to it */
+const sheet = $('#sheet'), scrim = $('#scrim');
+let shown = 0, stopSheet = null;
+function paintSheet(t){
+  shown = t;
+  const still = calm.matches, r = $('#status').getBoundingClientRect();
+  const dy = still ? 0 : (r.y + r.height/2 - innerHeight/2) * (1-t) * 0.6;
+  sheet.style.transform = `translate(-50%,-50%) translateY(${dy}px) scale(${still ? 1 : 0.6 + 0.4*t})`;
+  sheet.style.opacity = scrim.style.opacity = t;
+}
+function openSheet(open){
+  stopSheet?.();
+  sheet.style.display = scrim.style.display = 'block';
+  stopSheet = spring(() => shown, paintSheet, open ? 1 : 0, 0.3, () => {
+    if (!open) sheet.style.display = scrim.style.display = 'none';
+  });
+  if (!open) { sheet.style.pointerEvents = scrim.style.pointerEvents = 'none'; }
+  else { sheet.style.pointerEvents = scrim.style.pointerEvents = 'auto'; }
+}
+
+const views = {
+  off:  ['Not Connected', 'Pair once. After that your PC is remembered.', 'Make Phone Visible', 'btn'],
+  wait: ['Waiting for PC…', 'Your phone is visible. Search for it from your PC now.', 'Cancel', 'btn quiet'],
+  on:   ['Connected', 'This mockup only pretends to connect. Close this and play with the controls.', 'Disconnect', 'btn quiet'],
+};
+let link = 'off', timer;
+function setLink(s){
+  link = s; clearTimeout(timer);
+  const [title, hint, label, cls] = views[s];
+  $('#stateText').textContent = title; $('#hint').textContent = hint;
+  $('#pair').textContent = label; $('#pair').className = cls;
+  $('#statusText').textContent = s === 'on' ? 'Connected' : s === 'wait' ? 'Waiting…' : 'Not Connected';
+  for (const el of [$('#status'), $('#state')]) el.classList.toggle('connected', s === 'on');
+  if (s === 'wait') timer = setTimeout(() => { setLink('on'); buzz([12,60,12]); }, 2500);
+}
+$('#pair').onclick = () => setLink(link === 'off' ? 'wait' : 'off');
+$('#status').onclick = () => {
+  const d = document.documentElement;
+  if (!document.fullscreenElement) d.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(()=>{});
+  openSheet(true);
+};
+$('#close').onclick = scrim.onclick = () => openSheet(false);
+addEventListener('keydown', e => { if (e.key === 'Escape') openSheet(false); });
+addEventListener('contextmenu', e => e.preventDefault());
+
+setLink('off'); readout();
+if (location.hash === '#pair') openSheet(true);
+</script>
+</body>
+</html>
