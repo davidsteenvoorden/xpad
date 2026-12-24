@@ -10,6 +10,14 @@ Built to play Bopl Battle through Steam.
   Settings has a slider for how far it rolls.
 - Two ways to the PC: Bluetooth or a USB cable.
 
+## Install
+
+From the [latest release](https://github.com/davidsteenvoorden/xpad/releases/latest):
+
+1. On the phone, download `XPad-v0.6.apk`, open it and allow the install.
+2. Open XPad and allow Nearby devices.
+3. Connect over Bluetooth or a cable (below). For the cable you also need `xpad-cable.py` on the PC.
+
 ## Build
 
 ```bash
@@ -46,6 +54,8 @@ Needs Python 3, `adb`, USB debugging on the phone and write access to `/dev/uinp
 ```bash
 python3 pc/xpad-cable.py
 ```
+
+If you only downloaded the script from the release, run `python3 xpad-cable.py`.
 
 The PC sees a wired Xbox 360 pad, a mouse and a keyboard. Stop it with Ctrl+C.
 
