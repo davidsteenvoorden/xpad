@@ -409,9 +409,9 @@ class PadView(context: Context, private val layout: Layout, private val mode: Mo
         when (c.el.kind) {
             Kind.TRIGGER -> c.value = 1f
             Kind.STICK -> {
-                // the base comes to the thumb, so touching never jolts the aim
+                // unless the centre is fixed, the base comes to the thumb, so touching never jolts the aim
                 var dx = x - c.rect.centerX(); var dy = y - c.rect.centerY()
-                val d = hypot(dx, dy); val most = c.rect.width() * 0.16f
+                val d = hypot(dx, dy); val most = if (FixedSticks.on(context)) 0f else c.rect.width() * 0.16f
                 if (d > most) { dx *= most / d; dy *= most / d }
                 c.bx = dx; c.by = dy
                 aim(c, x, y)

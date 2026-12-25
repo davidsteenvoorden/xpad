@@ -2,8 +2,10 @@ package dev.david.xpad
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Switch
 
 /** How far a flicked mouse pad keeps rolling. */
 object Flick {
@@ -18,6 +20,14 @@ object Flick {
 
     /** Time for a flick to lose about two thirds of its speed; 0 turns flick off. */
     fun frictionMs(context: Context) = step(context) * MS_PER_STEP
+}
+
+/** Whether a stick stays where it is drawn or comes to meet the thumb. */
+object FixedSticks {
+    private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    fun on(context: Context) = prefs(context).getBoolean("fixedSticks", false)
+    fun set(context: Context, on: Boolean) = prefs(context).edit().putBoolean("fixedSticks", on).apply()
 }
 
 class SettingsSheet(context: Context) : Sheet(context, "Settings") {
@@ -47,6 +57,18 @@ class SettingsSheet(context: Context) : Sheet(context, "Settings") {
         label(slider.progress)
         card.addView(slider, LinearLayout.LayoutParams(-1, context.px(56)))
         card.addView(context.text("How far the pointer rolls after you let go of a mouse pad. All the way left turns it off.", 13f, GREY_TEXT))
+
+        val fixed = Switch(context).apply {
+            text = "Fixed stick centre"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            isChecked = FixedSticks.on(context)
+            thumbTintList = ColorStateList.valueOf(INK)
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(BLUE, GREY_TEXT))
+            setOnCheckedChangeListener { _, on -> FixedSticks.set(context, on) }
+        }
+        card.addView(fixed, LinearLayout.LayoutParams(-1, context.px(52)).apply { topMargin = context.px(8) })
+        card.addView(context.text("The centre stays where the stick is drawn, so touching off-centre pushes it that way at once. Off, the stick comes to your thumb.", 13f, GREY_TEXT))
     }
 
     private fun label(step: Int) {

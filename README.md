@@ -8,13 +8,14 @@ Built to play Bopl Battle through Steam.
 - Each controller has its own shell colour.
 - Flick a mouse trackpad and the pointer rolls on and slows down; touch the pad to stop it.
   Settings has a slider for how far it rolls.
+- Sticks come to your thumb, or turn on Fixed stick centre in Settings to keep them put.
 - Two ways to the PC: Bluetooth or a USB cable.
 
 ## Install
 
 From the [latest release](https://github.com/davidsteenvoorden/xpad/releases/latest):
 
-1. On the phone, download `XPad-v0.6.apk`, open it and allow the install.
+1. On the phone, download `XPad-v0.7.apk`, open it and allow the install.
 2. Open XPad and allow Nearby devices.
 3. Connect over Bluetooth or a cable (below). For the cable you also need `xpad-cable.py` on the PC.
 
