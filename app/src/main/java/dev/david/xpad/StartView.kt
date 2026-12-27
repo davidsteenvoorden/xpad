@@ -89,7 +89,7 @@ class StartView(
         group.addView(line())
         group.addView(row("Connection", connectionDetail) { actions.connection() })
         group.addView(line())
-        group.addView(row("Settings", context.text("Flick distance.", 12f, INK3)) { actions.settings() })
+        group.addView(row("Settings", context.text("Flick distance, updates.", 12f, INK3)) { actions.settings() })
         right.addView(group, LayoutParams(-1, -2).apply { topMargin = context.px(12) })
 
         val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(right) }

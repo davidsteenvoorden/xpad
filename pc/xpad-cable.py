@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
-"""XPad over a USB cable.
+"""XPad over a USB cable or Wi-Fi.
 
 Talks to the XPad app through `adb forward` and creates a gamepad, mouse and keyboard
 on this PC with uinput. Nothing to install: Python 3, adb and write access to /dev/uinput.
 
 In the app choose Connection -> Cable, then run:   python3 pc/xpad-cable.py
+For Wi-Fi choose Connection -> Wi-Fi, then run:    python3 pc/xpad-cable.py --wifi
+Wi-Fi needs no adb: keep the phones on the same Wi-Fi as this PC and they find it by themselves.
+You are asked once before a new phone is let in. Each phone is its own controller.
 """
 import argparse
 import fcntl
+import hashlib
+import hmac
+import ipaddress
 import os
+import secrets
+import select
 import socket
 import struct
 import subprocess
@@ -18,6 +26,12 @@ import time
 PORT = 27345              # on this PC
 SOCKET = "localabstract:xpad"   # in the app
 PACKAGE = "dev.david.xpad"
+WIFI_PORT = 27346
+PHONES_FILE = os.path.expanduser("~/.config/xpad/phones")     # phones you have let in
+FIREWALL_FILE = os.path.expanduser("~/.config/xpad/networks")  # networks the firewall is open to
+MAX_PHONES = 8
+# a pad, mouse and keyboard with nothing held
+NEUTRAL = {1: struct.pack("<HBhhhhBB", 0, 8, 0, 0, 0, 0, 0, 0), 2: bytes(6), 3: bytes(7)}
 
 EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
 REL_X, REL_Y, REL_WHEEL = 0, 1, 8
@@ -167,12 +181,188 @@ def session(serial):
             print("Disconnected.", flush=True)
 
 
+class Player:
+    def __init__(self, number, pc):
+        self.number, self.pc = number, pc
+        self.nonce = self.session = self.address = None
+        self.seq, self.heard, self.released = 0, 0.0, True
+
+    def release(self):
+        """Never leave a stick or key held."""
+        if not self.released:
+            for kind, data in NEUTRAL.items():
+                self.pc.report(kind, data)
+        self.released = True
+
+
+class Wifi:
+    """The PC end of the app's WifiLink: signed UDP packets in, one set of devices per phone."""
+
+    def __init__(self, secret, send, devices=Pc, allow=lambda phone, name, ip: True):
+        self.key = hashlib.sha256(secret.encode()).digest()
+        self.send, self.devices, self.allow = send, devices, allow
+        self.players = {}  # phone's IP address -> Player
+
+    def sign(self, body):
+        return body + hmac.digest(self.key, body, "sha256")[:8]
+
+    def receive(self, data, address, now):
+        body = data[:-8]
+        if len(data) < 12 or not hmac.compare_digest(self.sign(body), data):
+            return
+        player = self.players.get(address[0])
+        if body[:4] == b"XPH1" and len(body) >= 20:
+            nonce, phone = body[4:12], body[12:20].hex()
+            name = "".join(c for c in body[20:].decode("utf-8", "replace") if c.isprintable()) or "A phone"
+            if not self.allow(phone, name, address[0]):
+                return
+            if not player:
+                if len(self.players) >= MAX_PHONES:
+                    return
+                taken = {p.number for p in self.players.values()}
+                number = next(n for n in range(1, MAX_PHONES + 1) if n not in taken)
+                player = self.players[address[0]] = Player(number, self.devices())
+                print(f"Phone {number} connected: {name}", flush=True)
+            if nonce != player.nonce:
+                player.release()
+                player.nonce, player.session, player.seq = nonce, secrets.token_bytes(8), 0
+            player.address, player.heard = address, now
+            self.send(self.sign(b"XPW1" + player.nonce + player.session), address)
+        elif body[:4] == b"XPI1" and len(body) >= 17 and player and body[4:12] == player.session:
+            seq, kind = struct.unpack_from("<IB", body, 12)
+            if seq <= player.seq:  # late, or the second copy
+                return
+            player.seq, player.heard, player.address, player.released = seq, now, address, False
+            if kind == 0:
+                self.send(self.sign(b"XPA1" + player.session + struct.pack("<I", seq)), address)
+            else:
+                player.pc.report(kind, body[17:])
+
+    def tick(self, now):
+        for ip, player in list(self.players.items()):
+            if now - player.heard > 0.5:
+                player.release()  # the network stalled
+            if now - player.heard > 15:
+                player.pc.close()
+                del self.players[ip]
+                print(f"Phone {player.number} disconnected.", flush=True)
+
+    def close(self):
+        for player in self.players.values():
+            player.pc.close()
+        self.players = {}
+
+
+class Approvals:
+    """A phone gets a keyboard and mouse on this PC, so you say yes to each new one, once."""
+
+    def __init__(self):
+        try:
+            with open(PHONES_FILE) as file:
+                self.known = {line.split()[0] for line in file if line.strip()}
+        except FileNotFoundError:
+            self.known = set()
+        self.refused, self.asking = set(), None
+
+    def allow(self, phone, name, ip):
+        if phone in self.known:
+            return True
+        if not self.asking and phone not in self.refused:
+            self.asking = (phone, name)
+            print(f"\nLet {name} ({ip}) control this PC? Type y or n, then Enter: ", end="", flush=True)
+        return False
+
+    def answer(self):
+        """Picks up what was typed, without ever waiting for it."""
+        if not self.asking or not select.select([sys.stdin], [], [], 0)[0]:
+            return
+        phone, name = self.asking
+        self.asking = None
+        if sys.stdin.readline().strip().lower().startswith("y"):
+            self.known.add(phone)
+            os.makedirs(os.path.dirname(PHONES_FILE), exist_ok=True)
+            with open(PHONES_FILE, "a") as file:
+                file.write(f"{phone} {name}\n")
+        else:
+            self.refused.add(phone)
+
+
+def local_network():
+    """The network this PC is on, such as 192.168.1.0/24."""
+    def ip(*args):
+        return subprocess.run(["ip", "-4", "-o", *args], capture_output=True, text=True).stdout.split()
+
+    route = ip("route", "show", "default")
+    if "dev" not in route:
+        return None
+    address = ip("addr", "show", "dev", route[route.index("dev") + 1], "scope", "global")
+    return str(ipaddress.ip_interface(address[address.index("inet") + 1]).network) if "inet" in address else None
+
+
+def open_firewall():
+    """Once per network, with one password prompt: let phones on it reach this PC."""
+    network = local_network()
+    if not network or subprocess.run(["systemctl", "is-active", "--quiet", "ufw"]).returncode:
+        return
+    try:
+        with open(FIREWALL_FILE) as file:
+            if network in file.read().split():
+                return
+    except FileNotFoundError:
+        pass
+    print("Your password is needed once for this network, to let phones through the firewall.", flush=True)
+    rule = ["ufw", "allow", "from", network, "to", "any", "port", str(WIFI_PORT), "proto", "udp"]
+    if subprocess.run(["pkexec", *rule]).returncode:
+        print("The firewall was not opened, so phones may not get through.", flush=True)
+        return
+    os.makedirs(os.path.dirname(FIREWALL_FILE), exist_ok=True)
+    with open(FIREWALL_FILE, "a") as file:
+        file.write(network + "\n")
+
+
+def serve_wifi():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.bind(("0.0.0.0", WIFI_PORT))
+        except OSError:
+            sys.exit("XPad Wi-Fi is already running.")
+        sock.settimeout(0.1)
+        open_firewall()
+
+        def send(packet, address):
+            try:
+                sock.sendto(packet, address)
+            except OSError:
+                pass
+
+        approvals = Approvals()
+        wifi = Wifi("XPad Wi-Fi", send, allow=approvals.allow)
+        print("Ready. On your phone: XPad -> Connection -> Wi-Fi, on the same Wi-Fi as this PC.")
+        print("Close this window or press Ctrl+C to stop.", flush=True)
+        try:
+            while True:
+                try:
+                    data, address = sock.recvfrom(128)
+                    wifi.receive(data, address, time.monotonic())
+                except socket.timeout:
+                    pass
+                approvals.answer()
+                wifi.tick(time.monotonic())
+        except KeyboardInterrupt:
+            pass
+        finally:
+            wifi.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-s", "--serial", help="adb serial, if the phone is not found by itself")
+    parser.add_argument("--wifi", action="store_true", help="wait for phones on the same Wi-Fi instead of using USB")
     args = parser.parse_args()
     if not os.access("/dev/uinput", os.W_OK):
         sys.exit("No write access to /dev/uinput. Installing Steam normally grants it; see the README.")
+    if args.wifi:
+        return serve_wifi()
     print("Waiting for XPad (Connection -> Cable in the app). Ctrl+C to stop.", flush=True)
     serial = None
     try:

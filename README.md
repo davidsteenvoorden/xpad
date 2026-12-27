@@ -9,15 +9,16 @@ Built to play Bopl Battle through Steam.
 - Flick a mouse trackpad and the pointer rolls on and slows down; touch the pad to stop it.
   Settings has a slider for how far it rolls.
 - Sticks come to your thumb, or turn on Fixed stick centre in Settings to keep them put.
-- Two ways to the PC: Bluetooth or a USB cable.
+- Three ways to the PC: Bluetooth, Wi-Fi or a USB cable.
+- Settings can check for a new release and install it.
 
 ## Install
 
 From the [latest release](https://github.com/davidsteenvoorden/xpad/releases/latest):
 
-1. On the phone, download `XPad-v0.7.apk`, open it and allow the install.
+1. On the phone, download `XPad-v0.8.apk`, open it and allow the install.
 2. Open XPad and allow Nearby devices.
-3. Connect over Bluetooth or a cable (below). For the cable you also need `xpad-cable.py` on the PC.
+3. Connect over Bluetooth, Wi-Fi or a cable (below). For Wi-Fi and the cable you also need `xpad-cable.py` on the PC.
 
 ## Build
 
@@ -43,6 +44,20 @@ After an update that changes the buttons (mouse, keyboard), remove the phone on 
 forget the PC on the phone, and pair again.
 
 Keep XPad open while you play. Android drops the controller when the app leaves the screen.
+
+## Wi-Fi
+
+Phones and PC on the same Wi-Fi; the app finds the PC by itself. Needs Python 3 and write access
+to `/dev/uinput`.
+
+1. On the PC: `python3 pc/xpad-cable.py --wifi`. On a new network it asks for your password once, to
+   open the firewall.
+2. In XPad: Connection, Wi-Fi.
+3. On the PC, type `y` to let a new phone in. Each phone is its own controller.
+
+Turn the phone's own hotspot off while you play; it can break the connection.
+
+Input is not encrypted: don't type passwords with it on a network you don't trust.
 
 ## USB cable
 

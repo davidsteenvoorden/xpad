@@ -7,8 +7,8 @@ android {
         applicationId = "dev.david.xpad"
         minSdk = 28          // BluetoothHidDevice
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 8
+        versionName = "0.8"
     }
     buildTypes {
         // personal sideload: signed with the local debug key, not debuggable

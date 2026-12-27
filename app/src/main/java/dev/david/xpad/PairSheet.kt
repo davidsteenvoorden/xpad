@@ -5,6 +5,9 @@ import android.graphics.Color
 import android.view.View
 import android.widget.LinearLayout
 
+/** The ways to reach the PC. */
+enum class Mode(val label: String) { BLUETOOTH("Bluetooth"), WIFI("Wi-Fi"), CABLE("Cable") }
+
 /** The connection card. */
 class PairSheet(context: Context) : Sheet(context, "Connect to PC") {
     private val stateText = context.text("", 17f, bold = true)
@@ -12,30 +15,36 @@ class PairSheet(context: Context) : Sheet(context, "Connect to PC") {
     private val primary = context.button("") { onPrimary() }.apply { textSize = 17f }
 
     var onPrimary: () -> Unit = {}
-    var onMode: (cable: Boolean) -> Unit = {}
+    var onMode: (Mode) -> Unit = {}
 
-    private val modes = listOf("Bluetooth", "Cable").mapIndexed { i, name ->
-        context.button(name) { onMode(i == 1) }.apply { textSize = 15f }
+    private val modes = Mode.entries.map { mode ->
+        context.button(mode.label) { onMode(mode) }.apply { textSize = 15f }
     }
     private val lines = mutableListOf<android.widget.TextView>()
-    private var cable = false
 
-    fun setMode(isCable: Boolean) {
-        cable = isCable
+    fun setMode(mode: Mode) {
         modes.forEachIndexed { i, b ->
-            val on = (i == 1) == isCable
+            val on = i == mode.ordinal
             b.background = context.round(if (on) BLUE else 0x24FFFFFF, 20)
             b.isSelected = on
         }
-        val text = if (isCable) listOf(
-            "Plug the phone into your PC.",
-            "Turn on USB debugging in Developer options.",
-            "On the PC, run pc/xpad-cable.py.",
-        ) else listOf(
-            "Tap Make Phone Visible on this phone.",
-            "On your PC, open Bluetooth settings and search.",
-            "Pick your phone and accept the code on both.",
-        )
+        val text = when (mode) {
+            Mode.BLUETOOTH -> listOf(
+                "Tap Make Phone Visible on this phone.",
+                "On your PC, open Bluetooth settings and search.",
+                "Pick your phone and accept the code on both.",
+            )
+            Mode.WIFI -> listOf(
+                "Put the phone on the same Wi-Fi as the PC.",
+                "On the PC, open XPad Wi-Fi.",
+                "Type y there to let this phone in.",
+            )
+            Mode.CABLE -> listOf(
+                "Plug the phone into your PC.",
+                "Turn on USB debugging in Developer options.",
+                "On the PC, run pc/xpad-cable.py.",
+            )
+        }
         text.forEachIndexed { i, s -> lines[i].text = "${i + 1}.  $s" }
     }
 
@@ -64,7 +73,7 @@ class PairSheet(context: Context) : Sheet(context, "Connect to PC") {
         }
         columns.addView(steps, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = context.px(20) })
         card.addView(columns, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.px(10) })
-        setMode(false)
+        setMode(Mode.BLUETOOTH)
     }
 
     fun show(title: String, detail: String, action: String?, quiet: Boolean = false) {

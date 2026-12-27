@@ -12,6 +12,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.provider.Settings
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -37,7 +41,8 @@ class MainActivity : Activity() {
     private lateinit var colours: ColourSheet
     private lateinit var settings: SettingsSheet
     private lateinit var wire: CableLink
-    private var cable = false
+    private lateinit var air: WifiLink
+    private var mode = Mode.BLUETOOTH
     private var started = false
     // exactly one of these is the current screen
     private var home: StartView? = null
@@ -53,6 +58,24 @@ class MainActivity : Activity() {
         else emptyArray()
 
     private fun allowed() = needed.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    // Android 17 asks before an app may talk to the local network
+    private val wifiNeeded =
+        if (Build.VERSION.SDK_INT >= 37) arrayOf("android.permission.ACCESS_LOCAL_NETWORK") else emptyArray()
+
+    private fun wifiAllowed() = wifiNeeded.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Some systems, crDroid among them, can cut an app off the network. Android has no dialog for that. */
+    private var blocked = false
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onBlockedStatusChanged(net: Network, isBlocked: Boolean) = runOnUiThread {
+            blocked = isBlocked
+            render()
+        }
+    }
+
+    private fun openAppSettings() =
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -78,11 +101,15 @@ class MainActivity : Activity() {
         }
         link = HidLink(applicationContext) { render() }
         wire = CableLink { render() }
+        air = WifiLink(applicationContext) { render() }
         store = Store(this)
         Colours.load(this)
-        cable = prefs.getBoolean("cable", false)
+        mode = Mode.entries.firstOrNull { it.name == prefs.getString("mode", null) }
+            ?: if (prefs.getBoolean("cable", false)) Mode.CABLE else Mode.BLUETOOTH
         colours = ColourSheet(this)
         settings = SettingsSheet(this)
+        val updater = Updater(this, settings::update)
+        settings.onUpdate = updater::tap
         screen = FrameLayout(this)
         sheet = PairSheet(this)
         picker = PickSheet(this)
@@ -91,8 +118,8 @@ class MainActivity : Activity() {
             addView(screen); addView(picker); addView(colours); addView(settings); addView(sheet)
         })
         sheet.onPrimary = ::primaryAction
-        sheet.onMode = ::useCable
-        sheet.setMode(cable)
+        sheet.onMode = ::useMode
+        sheet.setMode(mode)
         showHome()
 
         // A stray edge swipe must not quit mid-game.
@@ -161,19 +188,28 @@ class MainActivity : Activity() {
         val view = PadView(this, layout, PadView.Mode.PLAY)
         view.output = object : Output {
             override fun gamepad(report: ByteArray) {
-                if (cable) wire.send(Gamepad.REPORT_ID, report) else link.send(report)
+                when (mode) {
+                    Mode.BLUETOOTH -> link.send(report)
+                    Mode.CABLE -> wire.send(Gamepad.REPORT_ID, report)
+                    Mode.WIFI -> air.send(Gamepad.REPORT_ID, report)
+                }
             }
             override fun keys(report: ByteArray) {
-                if (cable) wire.send(Gamepad.KEYS_ID, report) else link.sendKeys(report)
+                when (mode) {
+                    Mode.BLUETOOTH -> link.sendKeys(report)
+                    Mode.CABLE -> wire.send(Gamepad.KEYS_ID, report)
+                    Mode.WIFI -> air.send(Gamepad.KEYS_ID, report)
+                }
             }
             override fun mouse(buttons: Int, dx: Int, dy: Int, wheel: Int) {
-                if (!cable) return link.sendMouse(buttons, dx, dy, wheel).let {}
+                if (mode == Mode.BLUETOOTH) return link.sendMouse(buttons, dx, dy, wheel).let {}
                 val x = dx.coerceIn(-32767, 32767)
                 val y = dy.coerceIn(-32767, 32767)
-                wire.send(Gamepad.MOUSE_ID, byteArrayOf(
+                val report = byteArrayOf(
                     buttons.toByte(), x.toByte(), (x shr 8).toByte(), y.toByte(), (y shr 8).toByte(),
                     wheel.coerceIn(-127, 127).toByte(),
-                ))
+                )
+                if (mode == Mode.WIFI) air.send(Gamepad.MOUSE_ID, report) else wire.send(Gamepad.MOUSE_ID, report)
             }
         }
         view.onStatusTap = { sheet.open(); render() }
@@ -248,8 +284,10 @@ class MainActivity : Activity() {
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         registerReceiver(events, filter)
-        if (cable || allowed()) begin()
-        else if (!asked) { asked = true; requestPermissions(needed, 1) }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        val ready = when (mode) { Mode.BLUETOOTH -> allowed(); Mode.WIFI -> wifiAllowed(); Mode.CABLE -> true }
+        if (ready) begin()
+        else if (!asked) { asked = true; askPermission() }
         started = true
         render()
     }
@@ -259,7 +297,9 @@ class MainActivity : Activity() {
         started = false
         link.stop()
         wire.stop()
+        air.stop()
         unregisterReceiver(events)
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         super.onStop()
     }
 
@@ -281,28 +321,50 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
-        if (allowed()) begin()
+        if (started) begin()
         render()
     }
 
     /** One way to the PC at a time, so games never see two pads. */
     private fun begin() {
-        if (cable) wire.start() else if (allowed()) link.start()
+        when (mode) {
+            Mode.BLUETOOTH -> if (allowed()) link.start()
+            Mode.CABLE -> wire.start()
+            Mode.WIFI -> if (wifiAllowed()) air.start()
+        }
     }
 
-    private fun useCable(on: Boolean) {
-        if (on == cable) return
+    private fun askPermission() {
+        val wanted = if (mode == Mode.WIFI) wifiNeeded else needed
+        if (wanted.isNotEmpty()) requestPermissions(wanted, 1)
+    }
+
+    private fun useMode(next: Mode) {
+        if (next == mode) return
         pad?.releaseAll()
-        cable = on
-        prefs.edit().putBoolean("cable", on).apply()
-        sheet.setMode(on)
-        if (on) link.stop() else wire.stop()
-        if (started) begin()
+        mode = next
+        prefs.edit().putString("mode", next.name).apply()
+        sheet.setMode(next)
+        link.stop(); wire.stop(); air.stop()
+        if (started) {
+            if (next == Mode.WIFI && !wifiAllowed()) askPermission()
+            begin()
+        }
         render()
     }
 
     private fun primaryAction() {
         when {
+            mode == Mode.WIFI -> when {
+                !wifiAllowed() ->
+                    // after two refusals Android stops asking, so the button goes to Settings instead
+                    if (wifiNeeded.any { shouldShowRequestPermissionRationale(it) } || !prefs.getBoolean("askedWifi", false)) {
+                        prefs.edit().putBoolean("askedWifi", true).apply()
+                        askPermission()
+                    } else openAppSettings()
+                blocked -> openAppSettings()
+                else -> startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }
             !allowed() -> requestPermissions(needed, 1)
             link.state == HidLink.State.OFF -> startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
             link.state == HidLink.State.CONNECTED || link.state == HidLink.State.CONNECTING -> link.disconnect()
@@ -324,7 +386,18 @@ class MainActivity : Activity() {
 
     private fun render() {
         if (isDestroyed) return
-        if (cable) {
+        if (mode == Mode.WIFI) {
+            val short = if (air.connected) "Connected by Wi-Fi" else "Waiting for PC…"
+            status(air.connected, short)
+            when {
+                !wifiAllowed() -> sheet.show("Wi-Fi not allowed", "XPad needs permission to connect to your PC.", "Allow Wi-Fi")
+                blocked -> sheet.show("Network access is off", "Allow network access for XPad in its app settings.", "Open Settings")
+                air.connected -> sheet.show(short, "Close this and play.", null)
+                else -> sheet.show(short, "Run the helper on your PC, and allow this phone there.", "Wi-Fi Settings", quiet = true)
+            }
+            return
+        }
+        if (mode == Mode.CABLE) {
             val short = if (wire.connected) "Connected by cable" else "Waiting for cable"
             status(wire.connected, short)
             if (wire.connected) sheet.show(short, "Close this and play.", null)
